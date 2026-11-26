@@ -45,7 +45,10 @@ void main() async {
 
   runApp(
     ChangeNotifierProvider(
-      create: (context) => AppState()..loadSettings()..fetchWatchlist(),
+      create: (context) => AppState()
+        ..loadSettings()
+        ..fetchWatchlist()
+        ..fetchWallet(),
       child: MyApp(initialEmail: initialEmail),
     ),
   );

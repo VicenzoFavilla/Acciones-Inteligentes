@@ -5,12 +5,15 @@ import 'dart:convert';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:provider/provider.dart';
 import '../config/api_config.dart';
 import '../models/stock_model.dart';
+import '../providers/app_state.dart';
 import 'settings_screen.dart';
 import 'login.dart';
 import 'wallet_screen.dart';
 import 'history_screen.dart';
+import 'profile_screen.dart';
 import 'stock_detail_screen.dart';
 
 class MainDashboard extends StatefulWidget {
@@ -36,15 +39,6 @@ class _MainDashboardState extends State<MainDashboard> {
   int _marketTotalItems = 0;
   int _marketTotalPages = 1;
 
-  List<StockModel> watchlist = [];
-  bool isLoadingWatchlist = true;
-
-  double _totalEquity = 0.0;
-  double _dailyPnl = 0.0;
-  double _dailyPnlPct = 0.0;
-  List<String> _portfolioTickers = [];
-  bool _isLoadingPortfolio = true;
-
   List<Map<String, dynamic>> _opportunities = [];
   bool _isLoadingOpportunities = true;
   String _opportunitiesDisclaimer = '';
@@ -58,10 +52,14 @@ class _MainDashboardState extends State<MainDashboard> {
     _loadUserData();
     _fetchPopularStocks();
     _fetchMarketData();
-    _fetchWatchlist();
-    _fetchDashboardWallet();
     _fetchOpportunities();
     _connectWebSocket();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final appState = context.read<AppState>();
+      appState.fetchWatchlist();
+      appState.fetchWallet();
+    });
   }
 
   void _connectWebSocket() {
@@ -82,9 +80,10 @@ class _MainDashboardState extends State<MainDashboard> {
                   if (stock.ticker == update['ticker'])
                     stock.updateFromSocket(update);
                 }
-                for (var stock in watchlist) {
-                  if (stock.ticker == update['ticker'])
-                    stock.updateFromSocket(update);
+                if (update is Map) {
+                  context.read<AppState>().updateWatchlistFromSocket(
+                    Map<String, dynamic>.from(update),
+                  );
                 }
               }
             });
@@ -113,37 +112,8 @@ class _MainDashboardState extends State<MainDashboard> {
   }
 
   Future<void> _fetchDashboardWallet() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('auth_token');
-    if (token == null) {
-      if (mounted) setState(() => _isLoadingPortfolio = false);
-      return;
-    }
-
-    try {
-      final response = await http.get(
-        ApiConfig.buildUri('/wallet/info'),
-        headers: {'Authorization': 'Bearer $token'},
-      );
-      if (response.statusCode == 200 && mounted) {
-        final wallet = json.decode(response.body)['wallet'] as Map<String, dynamic>;
-        final positions = wallet['portfolio_details'] as List? ?? [];
-        setState(() {
-          _totalEquity = (wallet['total_equity'] as num? ?? 0).toDouble();
-          _dailyPnl = (wallet['daily_pnl'] as num? ?? 0).toDouble();
-          _dailyPnlPct = (wallet['daily_pnl_pct'] as num? ?? 0).toDouble();
-          _portfolioTickers = positions
-              .map((position) => position['ticker'].toString())
-              .where((ticker) => ticker.isNotEmpty)
-              .toList();
-          _isLoadingPortfolio = false;
-        });
-      } else if (mounted) {
-        setState(() => _isLoadingPortfolio = false);
-      }
-    } catch (_) {
-      if (mounted) setState(() => _isLoadingPortfolio = false);
-    }
+    if (!mounted) return;
+    await context.read<AppState>().fetchWallet();
   }
 
   Future<void> _fetchOpportunities() async {
@@ -233,39 +203,14 @@ class _MainDashboardState extends State<MainDashboard> {
   }
 
   Future<void> _fetchWatchlist() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('auth_token');
-    if (token == null) {
-      if (mounted) setState(() => isLoadingWatchlist = false);
-      return;
-    }
-
-    try {
-      final response = await http.get(
-        ApiConfig.buildUri('/user/watchlist'),
-        headers: {'Authorization': 'Bearer $token'},
-      );
-      if (response.statusCode == 200) {
-        if (mounted) {
-          setState(() {
-            final rawList =
-                json.decode(response.body)['watchlist'] as List? ?? [];
-            watchlist = rawList.map((i) => StockModel.fromJson(i)).toList();
-            isLoadingWatchlist = false;
-          });
-        }
-      } else {
-        if (mounted) setState(() => isLoadingWatchlist = false);
-      }
-    } catch (e) {
-      if (mounted) setState(() => isLoadingWatchlist = false);
-    }
+    if (!mounted) return;
+    await context.read<AppState>().fetchWatchlist();
   }
 
   Future<void> _toggleWatchlist(String ticker) async {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString('auth_token');
-    if (token == null) {
+    if (token == null || token.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -277,54 +222,14 @@ class _MainDashboardState extends State<MainDashboard> {
       return;
     }
 
-    ticker = ticker.toUpperCase();
-    final isFav = watchlist.any((stock) => stock.ticker == ticker);
-
-    // Optimistic update: reflejamos el cambio en la UI inmediatamente
-    setState(() {
-      if (isFav) {
-        watchlist.removeWhere((stock) => stock.ticker == ticker);
-      } else {
-        watchlist.add(
-          StockModel(
-            ticker: ticker,
-            nombre: ticker,
-            precio: 0.0,
-            variacion: 0.0,
-            colorGreen: true,
-            volumen: 0.0,
-            marketCap: 0.0,
-            history: <double>[],
-          ),
-        );
-      }
-    });
-
-    try {
-      final http.Response response;
-      if (isFav) {
-        response = await http.delete(
-          ApiConfig.buildUri('/user/watchlist/$ticker'),
-          headers: {'Authorization': 'Bearer $token'},
-        );
-      } else {
-        response = await http.post(
-          ApiConfig.buildUri('/user/watchlist/$ticker'),
-          headers: {'Authorization': 'Bearer $token'},
-        );
-      }
-
-      if (response.statusCode != 200) {
-        // Error del servidor: revertimos el update optimista
-        debugPrint('Error watchlist: ${response.statusCode} ${response.body}');
-        await _fetchWatchlist();
-      }
-      // Si fue exitoso, NO re-fetchiamos: la UI ya está correcta con el update optimista.
-      // El re-fetch es lento (llama a Yahoo Finance por ticker) y causaba el parpadeo.
-    } catch (e) {
-      // Error de red: revertimos el update optimista
-      debugPrint('Error toggleWatchlist: $e');
-      await _fetchWatchlist();
+    final ok = await context.read<AppState>().toggleWatchlist(ticker);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No se pudo actualizar favoritos'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 
@@ -337,8 +242,7 @@ class _MainDashboardState extends State<MainDashboard> {
   }
 
   Future<void> _logout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('user_email');
+    await context.read<AppState>().clearSession();
     if (mounted) {
       Navigator.pushReplacement(
         context,
@@ -483,7 +387,9 @@ class _MainDashboardState extends State<MainDashboard> {
   }
 
   Widget _buildWatchlistTable() {
-    if (isLoadingWatchlist)
+    final appState = context.watch<AppState>();
+    final watchlist = appState.watchlist;
+    if (appState.isLoadingWatchlist && watchlist.isEmpty)
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(20),
@@ -714,10 +620,18 @@ class _MainDashboardState extends State<MainDashboard> {
   }
 
   Widget _buildPortfolioSummary() {
-    if (_isLoadingPortfolio) {
+    final appState = context.watch<AppState>();
+    final bool showSpinner = appState.isLoadingWallet &&
+        appState.totalEquity == 0.0 &&
+        appState.portfolioDetails.isEmpty;
+    if (showSpinner) {
       return const SizedBox(height: 112, child: Center(child: CircularProgressIndicator()));
     }
-    final isUp = _dailyPnl >= 0;
+    final dailyPnl = appState.dailyPnl;
+    final dailyPnlPct = appState.dailyPnlPct;
+    final totalEquity = appState.totalEquity;
+    final portfolioTickers = appState.portfolioTickers;
+    final isUp = dailyPnl >= 0;
     final trendColor = isUp ? const Color(0xFF00C853) : const Color(0xFFFF5252);
     return GestureDetector(
       onTap: () async {
@@ -752,17 +666,17 @@ class _MainDashboardState extends State<MainDashboard> {
             ],
           ),
           const SizedBox(height: 4),
-          Text('\$${_totalEquity.toStringAsFixed(2)}',
+          Text('\$${totalEquity.toStringAsFixed(2)}',
               style: GoogleFonts.poppins(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
           const SizedBox(height: 12),
           Row(children: [
             Icon(isUp ? Icons.arrow_upward : Icons.arrow_downward, color: trendColor, size: 17),
             const SizedBox(width: 4),
-            Text('Hoy: ${isUp ? '+' : ''}\$${_dailyPnl.toStringAsFixed(2)} '
-                '(${isUp ? '+' : ''}${_dailyPnlPct.toStringAsFixed(2)}%)',
+            Text('Hoy: ${isUp ? '+' : ''}\$${dailyPnl.toStringAsFixed(2)} '
+                '(${isUp ? '+' : ''}${dailyPnlPct.toStringAsFixed(2)}%)',
               style: GoogleFonts.poppins(color: trendColor, fontWeight: FontWeight.w600)),
             const Spacer(),
-            Text('${_portfolioTickers.length} posiciones', style: GoogleFonts.poppins(color: Colors.white70, fontSize: 12)),
+            Text('${portfolioTickers.length} posiciones', style: GoogleFonts.poppins(color: Colors.white70, fontSize: 12)),
           ]),
         ]),
       ),
@@ -881,7 +795,13 @@ class _MainDashboardState extends State<MainDashboard> {
   }
 
   Widget _buildExploreList() {
-    final tickers = <String>{..._portfolioTickers, ...watchlist.map((stock) => stock.ticker), ..._recentTickers, ...popularStocks.map((stock) => stock.ticker)}.take(6).toList();
+    final appState = context.watch<AppState>();
+    final tickers = <String>{
+      ...appState.portfolioTickers,
+      ...appState.watchlist.map((stock) => stock.ticker),
+      ..._recentTickers,
+      ...popularStocks.map((stock) => stock.ticker),
+    }.take(6).toList();
     if (tickers.isEmpty) return const Text('Buscá una acción para comenzar a explorar.');
     return Wrap(spacing: 8, runSpacing: 8, children: tickers.map((ticker) => ActionChip(
       label: Text(ticker), avatar: const Icon(Icons.show_chart, size: 16), onPressed: () => _navigateToDetail(ticker),
@@ -1072,10 +992,10 @@ class _MainDashboardState extends State<MainDashboard> {
                   GestureDetector(
                     onTap: () => _toggleWatchlist(ticker),
                     child: Icon(
-                      watchlist.any((s) => s.ticker == ticker)
+                      context.watch<AppState>().watchlist.any((s) => s.ticker == ticker)
                           ? Icons.star
                           : Icons.star_border,
-                      color: watchlist.any((s) => s.ticker == ticker)
+                      color: context.watch<AppState>().watchlist.any((s) => s.ticker == ticker)
                           ? Colors.lightBlueAccent
                           : Theme.of(context).textTheme.bodySmall?.color,
                       size: 18,
@@ -1280,6 +1200,26 @@ class _MainDashboardState extends State<MainDashboard> {
                   )
                 : const CircularProgressIndicator(),
             const SizedBox(height: 40),
+            ListTile(
+              leading: const Icon(
+                Icons.person_outline,
+                color: Colors.white70,
+              ),
+              title: const Text(
+                'Mi Perfil',
+                style: TextStyle(color: Colors.white),
+              ),
+              onTap: () async {
+                Navigator.pop(context);
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => const ProfileScreen()),
+                );
+                if (mounted) {
+                  _loadUserData();
+                }
+              },
+            ),
             ListTile(
               leading: const Icon(
                 Icons.settings_outlined,

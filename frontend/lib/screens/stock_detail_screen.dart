@@ -63,6 +63,8 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
           _news = latestNews;
           isLoading = false;
         });
+      } else if (mounted) {
+        setState(() => isLoading = false);
       }
     } catch (e) {
       if (mounted) setState(() => isLoading = false);
@@ -86,9 +88,7 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
           Consumer<AppState>(
             builder: (context, appState, _) {
               final isFav = appState.watchlist.any(
-                (s) =>
-                    s['ticker'].toString().toUpperCase() ==
-                    widget.ticker.toUpperCase(),
+                (s) => s.ticker.toUpperCase() == widget.ticker.toUpperCase(),
               );
               return IconButton(
                 icon: Icon(
@@ -448,15 +448,20 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
     final TextEditingController qtyController = TextEditingController(
       text: "1",
     );
+    final rawPrice = data?['precio'] ?? data?['price'] ?? 0.0;
+    final double currentPrice = rawPrice is String
+        ? (double.tryParse(rawPrice) ?? 0.0)
+        : (rawPrice as num).toDouble();
+
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (ctx) => AlertDialog(
         title: Text('Comprar ${widget.ticker}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              "Precio actual: \$${(data!['precio'] ?? 0.0).toStringAsFixed(2)}",
+              "Precio actual: \$${currentPrice.toStringAsFixed(2)}",
             ),
             const SizedBox(height: 15),
             TextField(
@@ -470,15 +475,15 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(ctx),
             child: const Text('Cancelar'),
           ),
           ElevatedButton(
             onPressed: () {
               final int? qty = int.tryParse(qtyController.text);
               if (qty != null && qty > 0) {
+                Navigator.pop(ctx);
                 _executeTrade(qty);
-                Navigator.pop(context);
               }
             },
             child: const Text('Comprar ahora'),
@@ -492,30 +497,29 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString('auth_token');
 
-    if (token == null) return;
-
-    try {
-      final response = await http.post(
-        ApiConfig.buildUri('/trade/buy', {'ticker': widget.ticker, 'quantity': quantity.toString()}),
-        headers: {'Authorization': 'Bearer $token'},
-      );
-
-      final resData = json.decode(response.body);
+    if (token == null || token.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(resData['message']),
-            backgroundColor: resData['status'] == 'success'
-                ? Colors.green
-                : Colors.red,
+          const SnackBar(
+            content: Text('Debes iniciar sesión para operar'),
+            backgroundColor: Colors.red,
           ),
         );
-        if (resData['status'] == 'success') {
-          _handleDecision("compré");
-        }
       }
-    } catch (e) {
-      debugPrint("Error executing trade: $e");
+      return;
+    }
+
+    final result = await context.read<AppState>().buyStock(widget.ticker, quantity);
+    if (!mounted) return;
+    final bool ok = result['success'] == true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result['message']?.toString() ?? 'Operación completada'),
+        backgroundColor: ok ? Colors.green : Colors.red,
+      ),
+    );
+    if (ok) {
+      _handleDecision("compré");
     }
   }
 }

@@ -112,6 +112,7 @@ def get_user(email: str):
     email_lower = email.strip().lower()
     user = db_conn.users.find_one({"email": email_lower})
     if user:
-        return {"status": "success", "user": user}
+        user_data = {k: v for k, v in user.items() if k not in ("password", "_id")}
+        return {"status": "success", "user": user_data}
     else:
         return {"status": "error", "message": "Usuario no encontrado"}

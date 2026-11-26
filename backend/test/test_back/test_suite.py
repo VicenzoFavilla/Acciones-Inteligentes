@@ -38,7 +38,7 @@ class TestAPIEndpoints:
         from main import app
         client = TestClient(app)
 
-        mock_db.users.find_one.return_value = {"email": "investor@test.com"}
+        mock_db.users.insert_one({"email": "investor@test.com", "watchlist": []})
         response = client.post("/user/watchlist/AAPL", headers=auth_headers)
         assert response.status_code == 200
         assert response.json()["status"] == "success"
@@ -48,7 +48,7 @@ class TestAPIEndpoints:
         from main import app
         client = TestClient(app)
 
-        mock_db.users.find_one.return_value = {"email": "investor@test.com"}
+        mock_db.users.insert_one({"email": "investor@test.com", "watchlist": []})
         response = client.delete("/user/watchlist/AAPL", headers=auth_headers)
         assert response.status_code == 200
         assert response.json()["status"] == "success"
@@ -62,7 +62,7 @@ class TestAPIEndpoints:
         from main import app
         client = TestClient(app)
 
-        mock_db.users.find_one.return_value = {"email": "investor@test.com"}
+        mock_db.users.insert_one({"email": "investor@test.com", "watchlist": []})
         mock_info.return_value = {"price": 150.0}
         mock_sell.return_value = (True, "Venta exitosa")
 
@@ -78,7 +78,7 @@ class TestAPIEndpoints:
         from main import app
         client = TestClient(app)
 
-        mock_db.users.find_one.return_value = {"email": "investor@test.com"}
+        mock_db.users.insert_one({"email": "investor@test.com", "watchlist": []})
         mock_info.return_value = {"price": 150.0}
         mock_sell.return_value = (False, "No posees suficientes acciones")
 

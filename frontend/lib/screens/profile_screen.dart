@@ -36,16 +36,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final response = await http.get(ApiConfig.buildUri('/user/$email'));
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
-        if (data['status'] == 'success') {
+        if (data['status'] == 'success' && mounted) {
           setState(() {
             _email = data['user']['email'];
-            _name = data['user']['name']; // Ahora leemos el nombre también
+            _name = data['user']['name'];
             _isLoading = false;
           });
+          return;
         }
       }
+      if (mounted) {
+        setState(() {
+          _email = email;
+          _name = prefs.getString('user_name');
+          _isLoading = false;
+        });
+      }
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _email = email;
+          _name = prefs.getString('user_name');
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -65,10 +79,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       final data = json.decode(response.body);
       if (response.statusCode == 200 && data['status'] == 'success') {
-        setState(() {
-          _name = newName;
-        });
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Perfil actualizado")));
+        await prefs.setString('user_name', newName);
+        if (mounted) {
+          setState(() {
+            _name = newName;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Perfil actualizado")));
+        }
       } else {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data['message'] ?? "Error al actualizar")));
       }
@@ -175,12 +192,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FA),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: Text("Mi Perfil", style: GoogleFonts.poppins(color: Colors.black87)),
-        backgroundColor: Colors.white,
+        title: Text("Mi Perfil", style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
         elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.black87),
       ),
       body: _isLoading 
         ? const Center(child: CircularProgressIndicator())
@@ -236,8 +251,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))
                       ),
                       onPressed: _showChangePasswordDialog, 
-                      icon: const Icon(Icons.lock_outline, color: Colors.black87), 
-                      label: Text("Cambiar Contraseña", style: GoogleFonts.poppins(fontSize: 16, color: Colors.black87))
+                      icon: Icon(Icons.lock_outline, color: Theme.of(context).textTheme.bodyLarge?.color), 
+                      label: Text("Cambiar Contraseña", style: GoogleFonts.poppins(fontSize: 16, color: Theme.of(context).textTheme.bodyLarge?.color))
                     ),
                   ),
                 ],

@@ -79,13 +79,19 @@ def transfer_between_subwallets(email: str, from_wallet: str, to_wallet: str, am
     if wallet["sub_wallets"][from_wallet]["balance"] < amount:
         return False, f"Saldo insuficiente en {from_wallet}"
         
+    inc_ops = {
+        f"sub_wallets.{from_wallet}.balance": -amount,
+        f"sub_wallets.{to_wallet}.balance": amount,
+    }
+    if from_wallet == "spot":
+        inc_ops["balance"] = -amount
+    elif to_wallet == "spot":
+        inc_ops["balance"] = amount
+
     db.wallets.update_one(
         {"email": email},
         {
-            "$inc": {
-                f"sub_wallets.{from_wallet}.balance": -amount,
-                f"sub_wallets.{to_wallet}.balance": amount
-            },
+            "$inc": inc_ops,
             "$set": {"last_update": datetime.now(timezone.utc)}
         }
     )

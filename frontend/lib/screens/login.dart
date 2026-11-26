@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dashboard_screen.dart';
 import '../config/api_config.dart';
+import '../providers/app_state.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -60,7 +62,15 @@ class _LoginScreenState extends State<LoginScreen> {
               await prefs.setString('user_name', data['name']);
             }
 
-             Navigator.pushReplacement(
+            if (!mounted) return;
+            final appState = context.read<AppState>();
+            await Future.wait([
+              appState.fetchWatchlist(),
+              appState.fetchWallet(),
+            ]);
+            if (!mounted) return;
+
+            Navigator.pushReplacement(
               context,
               MaterialPageRoute(builder: (context) => const MainDashboard()),
             );
@@ -85,7 +95,9 @@ class _LoginScreenState extends State<LoginScreen> {
         SnackBar(content: Text("Error de conexión: $e"), backgroundColor: Colors.red),
       );
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 

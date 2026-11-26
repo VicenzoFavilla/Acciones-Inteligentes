@@ -1,7 +1,39 @@
-.pytest_cache
-__pycache__
-*.pyc
+# Python & Caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environments & Secrets
 .env
-.git
-venv
-.venv
+.env.*
+!.env.example
+venv/
+.venv/
+env/
+entorno-v/
+
+# VCS & IDE
+.git/
+.gitignore
+.github/
+.idea/
+.vscode/
+
+# Tests & Dev Artifacts
+test/
+tests_consolidated.py
+test_evolution.py
+conftest.py
+docker-compose*.yml
+Dockerfile*
+*.md
+
+# Temporary Reports & Datasets
+reports/
+*.log
+*.tmp
+*.csv
+*.parquet

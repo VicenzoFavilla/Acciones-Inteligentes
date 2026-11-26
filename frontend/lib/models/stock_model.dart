@@ -20,25 +20,43 @@ class StockModel {
   });
 
   factory StockModel.fromJson(Map<String, dynamic> json) {
-    // Manejar diferentes posibles nombres de campos de la API
+    final double parsedPrice = ((json['precio'] ?? json['price']) as num?)?.toDouble() ?? 0.0;
+    final double parsedChange =
+        ((json['variacion'] ?? json['change_percent'] ?? json['change']) as num?)?.toDouble() ?? 0.0;
+    final dynamic rawColor = json['colorGreen'] ?? json['color_green'];
+    final bool parsedColor = rawColor is bool ? rawColor : parsedChange >= 0;
+
     return StockModel(
-      ticker: json['ticker'] ?? '',
-      nombre: json['nombre'] ?? json['name'] ?? '',
-      precio: (json['precio'] ?? json['price'] ?? 0.0).toDouble(),
-      variacion: (json['variacion'] ?? json['change_percent'] ?? 0.0).toDouble(),
-      colorGreen: (json['colorGreen'] ?? ((json['variacion'] ?? 0.0) >= 0)),
-      volumen: (json['volumen'] ?? json['volume'] ?? 0.0).toDouble(),
-      marketCap: (json['marketCap'] ?? json['market_cap'] ?? 0.0).toDouble(),
-      history: (json['history'] as List? ?? []).map((e) => (e as num).toDouble()).toList(),
+      ticker: (json['ticker'] ?? '').toString(),
+      nombre: (json['nombre'] ?? json['name'] ?? '').toString(),
+      precio: parsedPrice,
+      variacion: parsedChange,
+      colorGreen: parsedColor,
+      volumen: ((json['volumen'] ?? json['volume']) as num?)?.toDouble() ?? 0.0,
+      marketCap: ((json['marketCap'] ?? json['market_cap']) as num?)?.toDouble() ?? 0.0,
+      history: (json['history'] as List? ?? [])
+          .whereType<num>()
+          .map((e) => e.toDouble())
+          .toList(),
     );
   }
 
   void updateFromSocket(Map<String, dynamic> data) {
-    if (data['price'] != null) precio = (data['price'] as num).toDouble();
-    if (data['change_percent'] != null) {
-      variacion = (data['change_percent'] as num).toDouble();
-      colorGreen = variacion >= 0;
+    final num? socketPrice = (data['precio'] ?? data['price']) as num?;
+    if (socketPrice != null) {
+      precio = socketPrice.toDouble();
     }
-    if (data['volume'] != null) volumen = (data['volume'] as num).toDouble();
+    final num? socketChange =
+        (data['variacion'] ?? data['change_percent'] ?? data['change']) as num?;
+    if (socketChange != null) {
+      variacion = socketChange.toDouble();
+      colorGreen = variacion >= 0;
+    } else if (data['color_green'] is bool) {
+      colorGreen = data['color_green'] as bool;
+    }
+    final num? socketVol = (data['volumen'] ?? data['volume']) as num?;
+    if (socketVol != null) {
+      volumen = socketVol.toDouble();
+    }
   }
 }

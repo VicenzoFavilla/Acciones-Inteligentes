@@ -1,0 +1,36 @@
+# Configuración automática para desarrollo local (se combina con docker-compose.yml).
+# En producción/nube, ejecutar explícitamente: docker compose -f docker-compose.yml up -d
+
+services:
+  mongodb:
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-devpassword}
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      MONGO_URL: ${MONGO_URL:-mongodb://${MONGO_INITDB_ROOT_USERNAME:-root}:${MONGO_INITDB_ROOT_PASSWORD:-devpassword}@mongodb:27017/${MONGO_DB_NAME:-acciones_ml}?authSource=admin}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_FORMAT: ${LOG_FORMAT:-TEXT}
+      SECRET_KEY: ${SECRET_KEY:-dev-only-secret-key-change-in-prod}
+    volumes:
+      - ./backend:/app
+      - models_data:/app/models
+      - reports_data:/app/reports
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001", "--reload"]
+
+  ml_pipeline:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      MONGO_URL: ${MONGO_URL:-mongodb://${MONGO_INITDB_ROOT_USERNAME:-root}:${MONGO_INITDB_ROOT_PASSWORD:-devpassword}@mongodb:27017/${MONGO_DB_NAME:-acciones_ml}?authSource=admin}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      SECRET_KEY: ${SECRET_KEY:-dev-only-secret-key-change-in-prod}
+    volumes:
+      - ./backend:/app
+      - models_data:/app/models
+      - reports_data:/app/reports
