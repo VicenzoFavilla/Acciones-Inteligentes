@@ -354,9 +354,20 @@ class _MainDashboardState extends State<MainDashboard> {
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       drawer: _buildDrawer(),
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20.0),
+        child: RefreshIndicator(
+          onRefresh: () async {
+            await Future.wait([
+              _fetchPopularStocks(),
+              _fetchMarketData(_marketCurrentPage),
+              _fetchWatchlist(),
+              _fetchDashboardWallet(),
+              _fetchOpportunities(),
+            ]);
+          },
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -432,8 +443,9 @@ class _MainDashboardState extends State<MainDashboard> {
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 
   Widget _buildHeader() {
     return Row(
@@ -707,29 +719,53 @@ class _MainDashboardState extends State<MainDashboard> {
     }
     final isUp = _dailyPnl >= 0;
     final trendColor = isUp ? const Color(0xFF00C853) : const Color(0xFFFF5252);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [Color(0xFF102A43), Color(0xFF1E3A5F)]),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Resumen de cartera', style: GoogleFonts.poppins(color: Colors.white70, fontSize: 13)),
-        const SizedBox(height: 4),
-        Text('\$${_totalEquity.toStringAsFixed(2)}',
-            style: GoogleFonts.poppins(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 12),
-        Row(children: [
-          Icon(isUp ? Icons.arrow_upward : Icons.arrow_downward, color: trendColor, size: 17),
-          const SizedBox(width: 4),
-          Text('Hoy: ${isUp ? '+' : ''}\$${_dailyPnl.toStringAsFixed(2)} '
-              '(${isUp ? '+' : ''}${_dailyPnlPct.toStringAsFixed(2)}%)',
-            style: GoogleFonts.poppins(color: trendColor, fontWeight: FontWeight.w600)),
-          const Spacer(),
-          Text('${_portfolioTickers.length} posiciones', style: GoogleFonts.poppins(color: Colors.white70, fontSize: 12)),
+    return GestureDetector(
+      onTap: () async {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (context) => const WalletScreen()),
+        );
+        if (mounted) {
+          _fetchDashboardWallet();
+        }
+      },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFF102A43), Color(0xFF1E3A5F)]),
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.lightBlueAccent.withValues(alpha: 0.15),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Resumen de cartera', style: GoogleFonts.poppins(color: Colors.white70, fontSize: 13)),
+              const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.white54),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text('\$${_totalEquity.toStringAsFixed(2)}',
+              style: GoogleFonts.poppins(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          Row(children: [
+            Icon(isUp ? Icons.arrow_upward : Icons.arrow_downward, color: trendColor, size: 17),
+            const SizedBox(width: 4),
+            Text('Hoy: ${isUp ? '+' : ''}\$${_dailyPnl.toStringAsFixed(2)} '
+                '(${isUp ? '+' : ''}${_dailyPnlPct.toStringAsFixed(2)}%)',
+              style: GoogleFonts.poppins(color: trendColor, fontWeight: FontWeight.w600)),
+            const Spacer(),
+            Text('${_portfolioTickers.length} posiciones', style: GoogleFonts.poppins(color: Colors.white70, fontSize: 12)),
+          ]),
         ]),
-      ]),
+      ),
     );
   }
 
@@ -1171,16 +1207,19 @@ class _MainDashboardState extends State<MainDashboard> {
     );
   }
 
-  void _navigateToDetail(String symbol) {
+  void _navigateToDetail(String symbol) async {
     if (symbol.isEmpty) return;
     final ticker = symbol.toUpperCase();
     _saveRecentTicker(ticker);
-    Navigator.push(
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => StockDetailScreen(ticker: ticker),
       ),
     );
+    if (mounted) {
+      _fetchDashboardWallet();
+    }
   }
 
   Future<void> _saveRecentTicker(String ticker) async {
@@ -1264,10 +1303,16 @@ class _MainDashboardState extends State<MainDashboard> {
                 'Mi Billetera',
                 style: TextStyle(color: Colors.white),
               ),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const WalletScreen()),
-              ),
+              onTap: () async {
+                Navigator.pop(context);
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => const WalletScreen()),
+                );
+                if (mounted) {
+                  _fetchDashboardWallet();
+                }
+              },
             ),
             ListTile(
               leading: const Icon(Icons.history, color: Colors.white70),

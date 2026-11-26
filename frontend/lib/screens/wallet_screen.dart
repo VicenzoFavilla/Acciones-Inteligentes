@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import '../config/api_config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'stock_detail_screen.dart';
 
 class WalletScreen extends StatefulWidget {
   const WalletScreen({super.key});
@@ -42,15 +43,19 @@ class _WalletScreenState extends State<WalletScreen> {
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
-        setState(() {
-          balance = (data['wallet']['balance'] as num).toDouble();
-          totalEquity = (data['wallet']['total_equity'] as num).toDouble();
-          portfolioDetails = List<dynamic>.from(data['wallet']['portfolio_details'] ?? []);
-        });
+        final wallet = (data['wallet'] as Map<String, dynamic>?) ?? {};
+        if (mounted) {
+          setState(() {
+            balance = (wallet['balance'] as num?)?.toDouble() ?? 0.0;
+            totalEquity = (wallet['total_equity'] as num?)?.toDouble() ?? 0.0;
+            portfolioDetails = List<dynamic>.from(wallet['portfolio_details'] ?? []);
+            isLoading = false;
+          });
+        }
       } else {
         debugPrint("Server error wallet: ${response.statusCode}");
+        if (mounted) setState(() => isLoading = false);
       }
-      if (mounted) setState(() => isLoading = false);
     } catch (e) {
       debugPrint("Error fetching wallet: $e");
       if (mounted) setState(() => isLoading = false);
@@ -60,21 +65,25 @@ class _WalletScreenState extends State<WalletScreen> {
   Future<void> _depositFunds(double amount) async {
     try {
       final response = await http.post(
-        ApiConfig.buildUri('/wallet/deposit?amount=$amount'),
+        ApiConfig.buildUri('/wallet/deposit', {'amount': amount.toString()}),
         headers: {'Authorization': 'Bearer $token'},
       );
 
       final data = json.decode(response.body);
       if (response.statusCode == 200) {
         if (data['status'] == 'success') {
-          _fetchWalletData();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(data['message'] ?? 'Depósito exitoso'), backgroundColor: Colors.green),
-          );
+          await _fetchWalletData();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(data['message'] ?? 'Depósito exitoso'), backgroundColor: Colors.green),
+            );
+          }
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(data['message'] ?? 'Error al depositar'), backgroundColor: Colors.red),
-          );
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(data['message'] ?? 'Error al depositar'), backgroundColor: Colors.red),
+            );
+          }
         }
       }
     } catch (e) {
@@ -113,26 +122,32 @@ class _WalletScreenState extends State<WalletScreen> {
   Future<void> _sellStock(String ticker, int quantity) async {
     try {
       final response = await http.post(
-        ApiConfig.buildUri('/trade/sell?ticker=$ticker&quantity=$quantity'),
+        ApiConfig.buildUri('/trade/sell', {'ticker': ticker, 'quantity': quantity.toString()}),
         headers: {'Authorization': 'Bearer $token'},
       );
 
       final data = json.decode(response.body);
       if (response.statusCode == 200) {
         if (data['status'] == 'success') {
-          _fetchWalletData();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(data['message'] ?? 'Venta exitosa'), backgroundColor: Colors.green),
-          );
+          await _fetchWalletData();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(data['message'] ?? 'Venta exitosa'), backgroundColor: Colors.green),
+            );
+          }
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(data['message'] ?? 'Error al vender'), backgroundColor: Colors.red),
-          );
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(data['message'] ?? 'Error al vender'), backgroundColor: Colors.red),
+            );
+          }
         }
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(data['message'] ?? 'Error del servidor'), backgroundColor: Colors.red),
-        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(data['message'] ?? 'Error del servidor'), backgroundColor: Colors.red),
+          );
+        }
       }
     } catch (e) {
       debugPrint("Error selling: $e");
@@ -174,20 +189,34 @@ class _WalletScreenState extends State<WalletScreen> {
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: Text("Mi Billetera", style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: "Actualizar",
+            onPressed: () {
+              setState(() => isLoading = true);
+              _fetchWalletData();
+            },
+          ),
+        ],
       ),
       body: isLoading
           ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(25),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildBalanceCard(),
-                  const SizedBox(height: 30),
-                  Text("Mi Portafolio", style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.lightBlueAccent)),
-                  const SizedBox(height: 15),
-                  _buildPortfolioList(),
-                ],
+          : RefreshIndicator(
+              onRefresh: _fetchWalletData,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(25),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildBalanceCard(),
+                    const SizedBox(height: 30),
+                    Text("Mi Portafolio", style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.lightBlueAccent)),
+                    const SizedBox(height: 15),
+                    _buildPortfolioList(),
+                  ],
+                ),
               ),
             ),
     );
@@ -243,7 +272,12 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   Widget _buildPortfolioList() {
-    if (portfolioDetails.isEmpty) {
+    final activeAssets = portfolioDetails.where((asset) {
+      final int qty = (asset['quantity'] as num?)?.toInt() ?? 0;
+      return qty > 0;
+    }).toList();
+
+    if (activeAssets.isEmpty) {
       return Container(
         padding: const EdgeInsets.all(20),
         child: const Center(
@@ -257,85 +291,97 @@ class _WalletScreenState extends State<WalletScreen> {
     }
 
     return Column(
-      children: portfolioDetails.map<Widget>((asset) {
-        final String ticker = asset['ticker'];
-        final int quantity = asset['quantity'];
-        final double avgPrice = (asset['average_price'] as num).toDouble();
-        final double pnlPct = (asset['pnl_pct'] as num).toDouble();
-        final double pnlAbs = (asset['pnl_abs'] as num).toDouble();
+      children: activeAssets.map<Widget>((asset) {
+        final String ticker = (asset['ticker'] ?? '').toString();
+        final int quantity = (asset['quantity'] as num?)?.toInt() ?? 0;
+        final double avgPrice = (asset['average_price'] as num?)?.toDouble() ?? 0.0;
+        final double pnlPct = (asset['pnl_pct'] as num?)?.toDouble() ?? 0.0;
+        final double pnlAbs = (asset['pnl_abs'] as num?)?.toDouble() ?? 0.0;
         
         final bool isUp = pnlAbs >= 0;
         final Color pnlColor = isUp ? Colors.greenAccent : Colors.redAccent;
 
-        return Container(
-          margin: const EdgeInsets.only(bottom: 15),
-          padding: const EdgeInsets.all(15),
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardColor,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Theme.of(context).dividerColor.withAlpha(26)),
-            boxShadow: [BoxShadow(color: Colors.black.withAlpha(13), blurRadius: 10)],
-          ),
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      CircleAvatar(
-                        backgroundColor: Colors.lightBlueAccent.withAlpha(26),
-                        child: Text(ticker[0], style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.lightBlueAccent)),
-                      ),
-                      const SizedBox(width: 15),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(ticker, style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 16, color: Theme.of(context).textTheme.bodyLarge?.color)),
-                          Text("$quantity acciones", style: GoogleFonts.poppins(color: Colors.grey, fontSize: 13)),
-                        ],
-                      ),
-                    ],
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        "${isUp ? '+' : ''}${pnlPct.toStringAsFixed(2)}%", 
-                        style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 15, color: pnlColor)
-                      ),
-                      Text(
-                        "${isUp ? '+' : ''}\$${pnlAbs.toStringAsFixed(2)}", 
-                        style: GoogleFonts.poppins(fontSize: 12, color: pnlColor.withAlpha(204))
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 15),
-              Divider(color: Theme.of(context).dividerColor.withAlpha(26), height: 1),
-              const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    "P. Promedio: \$${avgPrice.toStringAsFixed(2)}", 
-                    style: GoogleFonts.poppins(color: Colors.grey[500], fontSize: 12)
-                  ),
-                  GestureDetector(
-                    onTap: () => _showSellDialog(ticker, quantity),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.redAccent.withAlpha(26),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Text("Vender", style: TextStyle(color: Colors.redAccent, fontSize: 12, fontWeight: FontWeight.bold)),
+        return GestureDetector(
+          onTap: () async {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => StockDetailScreen(ticker: ticker)),
+            );
+            _fetchWalletData();
+          },
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 15),
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardColor,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Theme.of(context).dividerColor.withAlpha(26)),
+              boxShadow: [BoxShadow(color: Colors.black.withAlpha(13), blurRadius: 10)],
+            ),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: Colors.lightBlueAccent.withAlpha(26),
+                          child: Text(
+                            ticker.isNotEmpty ? ticker[0] : '?', 
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.lightBlueAccent)
+                          ),
+                        ),
+                        const SizedBox(width: 15),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(ticker, style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 16, color: Theme.of(context).textTheme.bodyLarge?.color)),
+                            Text("$quantity acciones", style: GoogleFonts.poppins(color: Colors.grey, fontSize: 13)),
+                          ],
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-              ),
-            ],
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          "${isUp ? '+' : ''}${pnlPct.toStringAsFixed(2)}%", 
+                          style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 15, color: pnlColor)
+                        ),
+                        Text(
+                          "${isUp ? '+' : ''}\$${pnlAbs.toStringAsFixed(2)}", 
+                          style: GoogleFonts.poppins(fontSize: 12, color: pnlColor.withAlpha(204))
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 15),
+                Divider(color: Theme.of(context).dividerColor.withAlpha(26), height: 1),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      "P. Promedio: \$${avgPrice.toStringAsFixed(2)}", 
+                      style: GoogleFonts.poppins(color: Colors.grey[500], fontSize: 12)
+                    ),
+                    GestureDetector(
+                      onTap: () => _showSellDialog(ticker, quantity),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent.withAlpha(26),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text("Vender", style: TextStyle(color: Colors.redAccent, fontSize: 12, fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         );
       }).toList(),
