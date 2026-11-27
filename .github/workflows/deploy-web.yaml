@@ -2,7 +2,7 @@ name: Acciones Inteligentes Web
 
 on:
   push:
-    branches: [ main ] # Cambiá a 'master' si tu rama principal se llama así
+    branches: [ main ]
 
 permissions:
   contents: write
@@ -20,17 +20,15 @@ jobs:
           channel: 'stable'
 
       - name: Instalar dependencias
-      - working-directory: ./frontend
-        # Si Flutter está en una subcarpeta, agregá: working-directory: ./frontend
+        working-directory: ./frontend
         run: flutter pub get
 
       - name: Compilar Flutter Web
-      - working-directory: ./frontend
-        # El parámetro --base-href DEBE coincidir con el nombre de tu repositorio entre barras
+        working-directory: ./frontend
         run: flutter build web --release --base-href "/Acciones-Inteligentes/"
 
       - name: Publicar en GitHub Pages
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./frontend/build/web # Si usás subcarpeta, poné ./frontend/build/web
+          publish_dir: ./frontend/build/web
