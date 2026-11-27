@@ -20,10 +20,12 @@ jobs:
           channel: 'stable'
 
       - name: Instalar dependencias
+      - working-directory: ./frontend
         # Si Flutter está en una subcarpeta, agregá: working-directory: ./frontend
         run: flutter pub get
 
       - name: Compilar Flutter Web
+      - working-directory: ./frontend
         # El parámetro --base-href DEBE coincidir con el nombre de tu repositorio entre barras
         run: flutter build web --release --base-href "/Acciones-Inteligentes/"
 
@@ -31,4 +33,4 @@ jobs:
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./build/web # Si usás subcarpeta, poné ./frontend/build/web
+          publish_dir: ./frontend/build/web # Si usás subcarpeta, poné ./frontend/build/web
