@@ -26,6 +26,7 @@ app.add_middleware(
     allow_origins=[
         "http://localhost",
         "http://127.0.0.1",
+        "[https://vicenzofavilla.github.io](https://vicenzofavilla.github.io)",
     ],
     allow_origin_regex=r"http://localhost(:\d+)?|http://127.0.0.1(:\d+)?",
     allow_credentials=True,
